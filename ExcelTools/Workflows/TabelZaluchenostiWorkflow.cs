@@ -344,7 +344,7 @@ namespace ZsuTools.Workflows
             switch (place.Location)
             {
                 case StroyovaZapyska.LocationType.БЧ:
-                    jobKey = nameof(jobs.BATTALION_DEFENSE_SECTOR);
+                    jobKey = TabelZaluchenosti.JobValue.Registry.BattalionDefenseSectorKey;
                     return jobs.BATTALION_DEFENSE_SECTOR;
                 case StroyovaZapyska.LocationType.РЗ:
                     jobKey = nameof(jobs.COMBAT_SUPPORT);

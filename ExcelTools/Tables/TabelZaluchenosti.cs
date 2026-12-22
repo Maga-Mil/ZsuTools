@@ -187,6 +187,11 @@ namespace ZsuTools.Tables
 
             public class Registry
             {
+                /// <summary>
+                /// Ключ батальйонного сектору в довіднику InvVal. У таблиці він помилково записаний як «ротний».
+                /// </summary>
+                public const string BattalionDefenseSectorKey = "COMPANY_DEFENSE_SECTOR";
+
                 public JobValue BATTALION_DEFENSE_SECTOR { get; }
                 public JobValue COMBAT_SUPPORT { get; }
                 public JobValue VACATION { get; }
@@ -202,7 +207,7 @@ namespace ZsuTools.Tables
 
                 public Registry(IReadOnlyDictionary<string, string> values)
                 {
-                    BATTALION_DEFENSE_SECTOR = Create(values, nameof(BATTALION_DEFENSE_SECTOR));
+                    BATTALION_DEFENSE_SECTOR = Create(values, BattalionDefenseSectorKey);
                     COMBAT_SUPPORT = Create(values, nameof(COMBAT_SUPPORT));
                     VACATION = Create(values, nameof(VACATION));
                     SHORT_TERM_TREATMENT = Create(values, nameof(SHORT_TERM_TREATMENT));
