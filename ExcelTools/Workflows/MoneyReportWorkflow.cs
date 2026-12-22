@@ -2,17 +2,18 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Packaging;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using System.Xml.Linq;
 using Xceed.Words.NET;
 using ZsuTools.Tables;
 using ZsuTools.UI;
 using Application = Microsoft.Office.Interop.Excel.Application;
 using Workbook = Microsoft.Office.Interop.Excel.Workbook;
 using Worksheet = Microsoft.Office.Interop.Excel.Worksheet;
-using Word = Microsoft.Office.Interop.Word;
 using XDoc = Xceed.Document.NET;
+using XDraw = Xceed.Drawing;
 
 namespace ZsuTools.Workflows
 {
@@ -73,11 +74,16 @@ namespace ZsuTools.Workflows
                 var tabelPositions = MatchPositions(tabelTable, positions);
                 var reportDate = ReadReportDate(sheets.Tabel);
 
-                WriteAddRewardDocument(tabelPositions, reportDate);
+                if (!UserDialogs.TryChooseFolder("Оберіть папку для збереження рапорту на ГЗ",
+                        out var selectedFolder))
+                {
+                    return;
+                }
 
-                UserDialogs.ShowMessage(
-                    "Успішно створено таблиці грошового рапорта в окремий документ Word. Додайте текст рапорта та збережіть документ.",
-                    AddRewardCaption, MessageBoxIcon.Information);
+                var reportPath = Path.Combine(selectedFolder, "рапорт_на_ГЗ.docx");
+                WriteAddRewardDocument(tabelPositions, reportDate, reportPath);
+
+                Process.Start(new ProcessStartInfo(reportPath) { UseShellExecute = true });
             }
             finally
             {
@@ -88,7 +94,8 @@ namespace ZsuTools.Workflows
         private const string PremCaption = "Рапорт на премію";
         private const string AddRewardCaption = "Рапорт на ГЗ";
 
-        private static readonly string ShiftEnter = ((char)11).ToString();
+        // Розрив рядка всередині абзацу комірки (DocX перетворює "\n" на <w:br/>)
+        private const string LineBreak = "\n";
         private static readonly string[] UpdateStates = { "-", "\\", "|", "/" };
 
         private readonly Application excelApp;
@@ -137,6 +144,64 @@ namespace ZsuTools.Workflows
             public Worksheet Tabel { get; set; }
         }
 
+        /// <summary>
+        /// Робить автонумерацію в збереженому .docx «лише номер»: «1» замість «1.», без табуляції після номера,
+        /// без відступів, по центру. Word і далі сам перенумеровує рядки при ручній правці таблиці.
+        /// DocX (Xceed) 5.2 не має API для формату нумерації (шаблон «%1.» вшитий у бібліотеку), тому правимо
+        /// word/numbering.xml напряму. Змінюється перший рівень усіх списків документа — у наших рапортах
+        /// списки є лише в колонці «№ п/п».
+        /// Використовується System.IO.Packaging, а не OpenXml SDK: SDK відмовляється відкривати файли Xceed
+        /// через content type «websettings+xml» у нижньому регістрі (Word такі файли відкриває нормально).
+        /// </summary>
+        private static void UseNumberOnlyListFormat(string docxPath)
+        {
+            XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
+            using (var package = Package.Open(docxPath, FileMode.Open, FileAccess.ReadWrite))
+            {
+                var numberingPart = package.GetParts().FirstOrDefault(part =>
+                    part.ContentType.EndsWith("numbering+xml", StringComparison.OrdinalIgnoreCase));
+                if (numberingPart == null)
+                {
+                    return;
+                }
+
+                XDocument numbering;
+                using (var stream = numberingPart.GetStream(FileMode.Open, FileAccess.Read))
+                {
+                    numbering = XDocument.Load(stream);
+                }
+
+                var firstLevels = numbering.Root.Elements(w + "abstractNum").Elements(w + "lvl")
+                    .Where(level => (string)level.Attribute(w + "ilvl") == "0");
+
+                foreach (var level in firstLevels)
+                {
+                    var levelText = level.Element(w + "lvlText");
+                    if (levelText == null)
+                    {
+                        continue;
+                    }
+
+                    // «1» замість «1.»; w:suff за схемою стоїть безпосередньо перед w:lvlText
+                    levelText.SetAttributeValue(w + "val", "%1");
+                    level.Elements(w + "suff").Remove();
+                    levelText.AddBeforeSelf(new XElement(w + "suff", new XAttribute(w + "val", "nothing")));
+
+                    level.Element(w + "lvlJc")?.SetAttributeValue(w + "val", "center");
+
+                    var indentation = level.Element(w + "pPr")?.Element(w + "ind");
+                    indentation?.SetAttributeValue(w + "left", "0");
+                    indentation?.SetAttributeValue(w + "hanging", "0");
+                }
+
+                using (var stream = numberingPart.GetStream(FileMode.Create, FileAccess.Write))
+                {
+                    numbering.Save(stream);
+                }
+            }
+        }
+
         #region Рапорт на премію
 
         private static void WritePremDocument(OOSTable oosTable, string reportPath)
@@ -176,6 +241,7 @@ namespace ZsuTools.Workflows
                     var listItem = numList.Items[i];
                     listItem.FontSize(10);
                     listItem.Append("").FontSize(10);
+                    listItem.Alignment = XDoc.Alignment.center;
                     numberCell.InsertParagraph(listItem);
                     table.Rows[i + 1].Cells[1].Paragraphs[0].Append(item.Rank.RankName).FontSize(10);
                     table.Rows[i + 1].Cells[2].Paragraphs[0].Append(item.Person.ToString()).FontSize(10);
@@ -186,11 +252,15 @@ namespace ZsuTools.Workflows
                     table.Rows[i + 1].Cells[6].Paragraphs[0].Append("Відсутнє").FontSize(10);
                 }
 
+                // Ширина колонок за вмістом, як у рапорті на ГЗ (інакше колонки ділять сторінку порівну)
+                table.AutoFit = XDoc.AutoFit.Contents;
                 document.InsertTable(table);
 
                 //Save document
                 document.Save();
             }
+
+            UseNumberOnlyListFormat(reportPath);
         }
 
         #endregion
@@ -262,61 +332,53 @@ namespace ZsuTools.Workflows
             return DateTime.Now;
         }
 
-        private void WriteAddRewardDocument(IReadOnlyList<TabelPositionPair> tabelPositions, DateTime reportDate)
+        private void WriteAddRewardDocument(IReadOnlyList<TabelPositionPair> tabelPositions, DateTime reportDate,
+            string reportPath)
         {
-            Word.Application wordApp = null;
-            Word.Document doc = null;
-            try
+            using (var document = DocX.Create(reportPath))
             {
-                wordApp = new Word.Application();
-                wordApp.Visible = true;
-                doc = wordApp.Documents.Add();
+                document.SetDefaultFont(new XDoc.Font("Times New Roman"), 14);
 
-                doc.Content.InsertAfter("100k");
-                CreateMoneyReportForState(doc, tabelPositions, reportDate, "++");
-                doc.Content.InsertParagraphAfter();
-                doc.Content.InsertAfter("30k");
-                CreateMoneyReportForState(doc, tabelPositions, reportDate, "+");
-                doc.Content.InsertParagraphAfter();
-                doc.Content.InsertAfter("10k");
-                CreateMoneyReportForState(doc, tabelPositions, reportDate, "-");
+                WriteStateSection(document, "100k", tabelPositions, reportDate, "++");
+                WriteStateSection(document, "30k", tabelPositions, reportDate, "+");
+                WriteStateSection(document, "10k", tabelPositions, reportDate, "-");
+
+                document.Save();
             }
-            finally
-            {
-                // do not quit Word so user can see the document; release COM objects if created
-                if (doc != null) Marshal.ReleaseComObject(doc);
-                if (wordApp != null) Marshal.ReleaseComObject(wordApp);
-            }
+
+            UseNumberOnlyListFormat(reportPath);
         }
 
-        private void CreateMoneyReportForState(Word.Document reportDoc, IReadOnlyList<TabelPositionPair> tabelPositions,
+        /// <summary>
+        /// Розділ рапорту для одного стану Табеля: заголовок, таблиця осіб (з підзаголовками підрозділів)
+        /// і, за потреби, перелік попереджень після таблиці.
+        /// </summary>
+        private void WriteStateSection(DocX document, string title, IReadOnlyList<TabelPositionPair> tabelPositions,
             DateTime reportDate, string stateString)
         {
             var warnings = new List<string>();
 
-            // insert table at end of document
-            var range = reportDoc.Content;
-            range.Collapse(0); // wdCollapseEnd
-            var table = reportDoc.Tables.Add(range, 1, 7);
-            table.AllowAutoFit = false;
-            table.Borders.Enable = 1;
+            document.InsertParagraph(title);
 
-            // Set table font to Times New Roman, size 11
-            table.Range.Font.Name = "Times New Roman";
-            table.Range.Font.Size = 10;
+            var table = document.AddTable(1, 7);
+            table.Design = XDoc.TableDesign.TableGrid;
 
             // headers
-            table.Cell(1, 1).Range.Text = "№ п/п";
-            table.Cell(1, 2).Range.Text = "Посада";
-            table.Cell(1, 3).Range.Text = "Звання";
-            table.Cell(1, 4).Range.Text = "ПІБ";
-            table.Cell(1, 5).Range.Text = "Початок виконання завдання";
-            table.Cell(1, 6).Range.Text = "Завершення періоду виконання";
-            table.Cell(1, 7).Range.Text = "Примітки";
+            var headers = new[]
+            {
+                "№ п/п", "Посада", "Звання", "ПІБ", "Початок виконання завдання", "Завершення періоду виконання",
+                "Примітки"
+            };
+            for (var i = 0; i < headers.Length; i++)
+            {
+                SetCellText(table.Rows[0].Cells[i], headers[i]);
+            }
+
+            // Автонумерація першої колонки (лише для рядків осіб, без підзаголовків), починається з 1 у кожній таблиці
+            var numList = document.AddList(null, 0, XDoc.ListItemType.Numbered, 1);
 
             // fill rows: for each SubUnit group, write a merged SubUnit row, then all data rows in that group
             var lastCommonSubUnit = "";
-            var subheaderRows = new List<Word.Row>(); // collect subheader rows for merging after population
 
             foreach (var tabelPosition in tabelPositions)
             {
@@ -327,25 +389,42 @@ namespace ZsuTools.Workflows
                 if (tabelPosition.Position?.SubUnit != null && lastCommonSubUnit != tabelPosition.Position.SubUnit)
                 {
                     lastCommonSubUnit = tabelPosition.Position.SubUnit;
-                    var subunitRow = table.Rows.Add();
-                    subheaderRows.Add(subunitRow); // collect for later merging
-                    subunitRow.Cells[1].Range.Text = lastCommonSubUnit;
-                    subunitRow.Cells[1].Range.ParagraphFormat.Alignment =
-                        Word.WdParagraphAlignment.wdAlignParagraphCenter;
-                    subunitRow.Cells[1].VerticalAlignment = Word.WdCellVerticalAlignment.wdCellAlignVerticalCenter;
-                    subunitRow.Range.Font.Color = Word.WdColor.wdColorAutomatic;
+                    AddSubUnitRow(table, lastCommonSubUnit);
+                }
+
+                //Some validations
+                XDraw.Color? color = null;
+                if (tabelPosition.Position == null)
+                {
+                    warnings.Add($"Для {tabelPosition.Tabel.FullName} не знайдена відповідна посада в ШПО.");
+                    color = XDraw.Color.Red;
+                }
+                else if (tabelPosition.Tabel.ContainsEmptyRanges)
+                {
+                    warnings.Add($"Для {tabelPosition.Tabel.FullName} в Табелі існують незаповнені значення.");
+                    color = XDraw.Color.Orange;
                 }
 
                 //Add row for entry
-                var entryRow = table.Rows.Add();
-                entryRow.Cells[2].Range.Text = tabelPosition.Position?.Name ?? "Посада не знайдена";
-                entryRow.Cells[3].Range.Text = tabelPosition.Tabel.Rank;
-                entryRow.Cells[4].Range.Text = tabelPosition.Tabel.FullName;
+                var entryRow = table.InsertRow();
+
+                document.AddListItem(numList, "");
+                var listItem = numList.Items.Last();
+                listItem.FontSize(10);
+                listItem.Append("").FontSize(10);
+                listItem.Alignment = XDoc.Alignment.center;
+                var numberCell = entryRow.Cells[0];
+                numberCell.RemoveParagraphAt(0);
+                numberCell.InsertParagraph(listItem);
+
+                SetCellText(entryRow.Cells[1], tabelPosition.Position?.Name ?? "Посада не знайдена", color);
+                SetCellText(entryRow.Cells[2], tabelPosition.Tabel.Rank, color);
+                SetCellText(entryRow.Cells[3], tabelPosition.Tabel.FullName, color);
                 var sequences = tabelPosition.Tabel.States.Where(s => s.State == stateString).ToArray();
-                entryRow.Cells[5].Range.Text =
-                    string.Join(ShiftEnter, sequences.Select(s => GetDateTimeString(s.StartDay, reportDate)));
-                entryRow.Cells[6].Range.Text =
-                    string.Join(ShiftEnter, sequences.Select(s => GetDateTimeString(s.EndDay, reportDate)));
+                SetCellText(entryRow.Cells[4],
+                    string.Join(LineBreak, sequences.Select(s => GetDateTimeString(s.StartDay, reportDate))), color);
+                SetCellText(entryRow.Cells[5],
+                    string.Join(LineBreak, sequences.Select(s => GetDateTimeString(s.EndDay, reportDate))), color);
 
                 // fill cell 7 with various additional state types in chronological order: вдр, лік, від, ...
                 var notes = new List<string>();
@@ -375,87 +454,49 @@ namespace ZsuTools.Workflows
 
                 if (notes.Any())
                 {
-                    entryRow.Cells[7].Range.Text = string.Join(ShiftEnter, notes);
-                }
-
-                //Some validations
-                if (tabelPosition.Position == null)
-                {
-                    warnings.Add($"Для {tabelPosition.Tabel.FullName} не знайдена відповідна посада в ШПО.");
-                    entryRow.Range.Font.Color = Word.WdColor.wdColorRed;
-                }
-                else if (tabelPosition.Tabel.ContainsEmptyRanges)
-                {
-                    warnings.Add($"Для {tabelPosition.Tabel.FullName} в Табелі існують незаповнені значення.");
-                    entryRow.Range.Font.Color = Word.WdColor.wdColorOrange;
-                }
-                else
-                {
-                    entryRow.Range.Font.Color = Word.WdColor.wdColorAutomatic;
+                    SetCellText(entryRow.Cells[6], string.Join(LineBreak, notes), color);
                 }
 
                 UpdateStatus("Створення рапорта на ГЗ...");
             }
 
-            // Add autonumeration to 1st column but skip merged subheaders lines
-            // Отримуем шаблон нумерації
-            var template = reportDoc.Application.ListGalleries[Word.WdListGalleryType.wdNumberGallery]
-                .ListTemplates[1];
-            template.ListLevels[1].NumberFormat = "%1";
-            template.ListLevels[1].TrailingCharacter = Word.WdTrailingCharacter.wdTrailingNone;
-            template.ListLevels[1].Alignment = Word.WdListLevelAlignment.wdListLevelAlignLeft;
-            template.ListLevels[1].NumberPosition = 0;
-            template.ListLevels[1].TextPosition = 0;
+            table.AutoFit = XDoc.AutoFit.Contents;
+            document.InsertTable(table);
 
-            var isFirstItem = true;
-            for (var rowIndex = 2; rowIndex <= table.Rows.Count; rowIndex++)
-            {
-                var currentRow = table.Rows[rowIndex];
-
-                // Skip if this is a subheader row
-                if (subheaderRows.Any(r => r.Index == currentRow.Index))
-                    continue;
-
-                var firstCell = currentRow.Cells[1];
-
-                // For normal data rows, add the number to first column
-                firstCell.Range.ListFormat.ApplyListTemplateWithLevel(
-                    ListTemplate: template,
-                    ContinuePreviousList: !isFirstItem,
-                    ApplyTo: Word.WdListApplyTo.wdListApplyToWholeList
-                );
-                isFirstItem = false;
-
-                // Налаштування форматування першої колонки
-                firstCell.Range.ParagraphFormat.Alignment = Word.WdParagraphAlignment.wdAlignParagraphCenter;
-                firstCell.Range.ParagraphFormat.LeftIndent = 0;
-                firstCell.Range.ParagraphFormat.RightIndent = 0;
-                firstCell.Range.ParagraphFormat.FirstLineIndent = 0;
-            }
-
-            // Merge cells in subheader rows after table population is complete
-            foreach (var subheaderRow in subheaderRows)
-            {
-                subheaderRow.Cells[1].Merge(subheaderRow.Cells[7]);
-                // ensure the merged cell keeps centered alignment
-                subheaderRow.Cells[1].Range.ParagraphFormat.Alignment =
-                    Word.WdParagraphAlignment.wdAlignParagraphCenter;
-                subheaderRow.Cells[1].VerticalAlignment = Word.WdCellVerticalAlignment.wdCellAlignVerticalCenter;
-            }
-
-            //Add warnings at the end of the document
+            //Add warnings after the table
             if (warnings.Any())
             {
-                var warningRange = reportDoc.Content;
-                warningRange.Collapse(0); // wdCollapseEnd
-                warningRange.InsertParagraphAfter();
-                warningRange.Collapse(0); // wdCollapseEnd
-                warningRange.Text = "Попередження:\n" + string.Join("\n", warnings);
+                document.InsertParagraph("Попередження:\n" + string.Join("\n", warnings));
+            }
+        }
+
+        /// <summary>
+        /// Додає рядок-підзаголовок підрозділу: усі 7 комірок об'єднані, текст по центру.
+        /// </summary>
+        private static void AddSubUnitRow(XDoc.Table table, string subUnit)
+        {
+            var row = table.InsertRow();
+            row.MergeCells(0, row.Cells.Count - 1);
+
+            var cell = row.Cells[0];
+            // Після об'єднання в комірці лишаються порожні абзаци з об'єднаних комірок — прибираємо зайві
+            while (cell.Paragraphs.Count > 1)
+            {
+                cell.RemoveParagraphAt(cell.Paragraphs.Count - 1);
             }
 
-            table.AllowAutoFit = true;
-            table.AutoFitBehavior(Word.WdAutoFitBehavior.wdAutoFitContent);
-            table.AllowAutoFit = false;
+            SetCellText(cell, subUnit);
+            cell.Paragraphs[0].Alignment = XDoc.Alignment.center;
+            cell.VerticalAlignment = XDoc.VerticalAlignment.Center;
+        }
+
+        private static void SetCellText(XDoc.Cell cell, string text, XDraw.Color? color = null)
+        {
+            var paragraph = cell.Paragraphs[0].Append(text ?? string.Empty).FontSize(10);
+            if (color.HasValue)
+            {
+                paragraph.Color(color.Value);
+            }
         }
 
         private static string GetDateTimeString(int dayNumber, DateTime reportDate)
