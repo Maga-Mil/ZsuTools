@@ -1,7 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
+using System.Text.RegularExpressions;
 using ClosedXML.Excel;
 using Microsoft.Office.Interop.Excel;
 
@@ -10,9 +12,10 @@ namespace ZsuTools.Tables
     public class StroyovaZapyska
     {
         /// <summary>
-        /// Дата, зазначена у Стройовій Записці.
+        /// Дата, зазначена у Стройовій Записці (комірка H3). Якщо там дати немає — дата з імені файлу
+        /// (перший фрагмент формату ДД.ММ.РРРР), наприклад «17. РБАК 23.12.2026». Null, якщо дату не знайдено в жодному з джерел.
         /// </summary>
-        public DateTime Date { get; private set; }
+        public DateTime? Date { get; private set; }
 
         /// <summary>
         /// Військовослужбовці та де вони присутні в даний день. Також містить кольор запису
@@ -32,7 +35,7 @@ namespace ZsuTools.Tables
             // First worksheet is always Стройова Записка
             var worksheet = workbook.Worksheets[1] as Worksheet;
 
-            Date = ParseDate(worksheet);
+            Date = ParseDate(worksheet) ?? ParseDateFromFileName(workbook.Name);
             Items = ParseMilitaryData(worksheet);
         }
 
@@ -48,14 +51,16 @@ namespace ZsuTools.Tables
 
             using (var workbook = new XLWorkbook(filePath))
             {
-                Load(workbook);
+                Load(workbook, Path.GetFileName(filePath));
             }
         }
 
         /// <summary>
         /// Створює Стройову Записку з Stream Excel файлу, використовуючи ClosedXML (без Excel Interop).
         /// </summary>
-        public StroyovaZapyska(Stream stream)
+        /// <param name="stream">Вміст Excel файлу.</param>
+        /// <param name="fileName">Ім'я файлу (без шляху) — запасне джерело для <see cref="Date"/>.</param>
+        public StroyovaZapyska(Stream stream, string fileName = null)
         {
             if (stream == null)
             {
@@ -64,11 +69,11 @@ namespace ZsuTools.Tables
 
             using (var workbook = new XLWorkbook(stream))
             {
-                Load(workbook);
+                Load(workbook, fileName);
             }
         }
 
-        private void Load(XLWorkbook workbook)
+        private void Load(XLWorkbook workbook, string fileName)
         {
             if (workbook.Worksheets.Count == 0)
             {
@@ -77,13 +82,27 @@ namespace ZsuTools.Tables
 
             // First worksheet is always Стройова Записка (ClosedXML worksheets are 1-based)
             var worksheet = workbook.Worksheet(1);
-            Date = ParseDate(worksheet);
+            Date = ParseDate(worksheet) ?? ParseDateFromFileName(fileName);
             Items = ParseMilitaryData(worksheet);
         }
 
         #region Parsing
 
         private const string DateCellAddress = "H3";
+
+        private static DateTime? ParseDateFromFileName(string fileName)
+        {
+            if (string.IsNullOrEmpty(fileName))
+            {
+                return null;
+            }
+
+            var match = Regex.Match(fileName, @"(?<![0-9])[0-9]{2}\.[0-9]{2}\.[0-9]{4}(?![0-9])");
+            return match.Success && DateTime.TryParseExact(match.Value, "dd.MM.yyyy", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var date)
+                ? date
+                : (DateTime?)null;
+        }
 
         #region Parsing: Excel Interop (COM)
 
@@ -176,9 +195,9 @@ namespace ZsuTools.Tables
         }
 
         /// <summary>
-        /// Читає обов'язкову дату Стройової Записки з комірки H3 (COM).
+        /// Читає дату Стройової Записки з комірки H3 (COM). Null, якщо комірка не містить дати.
         /// </summary>
-        private static DateTime ParseDate(Worksheet worksheet)
+        private static DateTime? ParseDate(Worksheet worksheet)
         {
             Range cell = worksheet.Range[DateCellAddress];
             if (cell.MergeCells is bool merged && merged)
@@ -192,8 +211,7 @@ namespace ZsuTools.Tables
                 return DateTime.FromOADate(oaDate);
             }
 
-            string actualText = Convert.ToString(cell.Text);
-            throw DateNotFound(actualText);
+            return null;
         }
 
         /// <summary>
@@ -314,9 +332,9 @@ namespace ZsuTools.Tables
         }
 
         /// <summary>
-        /// Читає обов'язкову дату Стройової Записки з комірки H3 (ClosedXML).
+        /// Читає дату Стройової Записки з комірки H3 (ClosedXML). Null, якщо комірка не містить дати.
         /// </summary>
-        private static DateTime ParseDate(IXLWorksheet worksheet)
+        private static DateTime? ParseDate(IXLWorksheet worksheet)
         {
             var cell = worksheet.Cell(DateCellAddress);
             if (cell.IsMerged())
@@ -329,7 +347,7 @@ namespace ZsuTools.Tables
                 return cell.GetDateTime();
             }
 
-            throw DateNotFound(cell.GetString());
+            return null;
         }
 
         private static void ProcessRow(IXLWorksheet worksheet, int row, Place location,
@@ -360,12 +378,6 @@ namespace ZsuTools.Tables
         }
 
         #endregion
-
-        private static FormatException DateNotFound(string actualText)
-        {
-            return new FormatException(
-                $"Комірка {DateCellAddress} Стройової Записки не містить дати (формат Date). Поточний вміст: '{actualText}'.");
-        }
 
         #endregion
 

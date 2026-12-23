@@ -326,9 +326,10 @@ namespace ZsuTools.Workflows
             }
 
             var written = tz.Save();
+            var dateText = sz.Date.HasValue ? $" на {sz.Date:dd.MM.yyyy}" : string.Empty;
 
             UserDialogs.ShowMessage(
-                $"Залученість заповнено зі Стройової Записки на {sz.Date:dd.MM.yyyy}.\n" +
+                $"Залученість заповнено зі Стройової Записки{dateText}.\n" +
                 $"Оброблено осіб: {assignments.Count}, змінено комірок: {written}.",
                 Caption, MessageBoxIcon.Information);
         }
