@@ -13,6 +13,13 @@ namespace ZsuTools.Tables
     public class TabelZaluchenosti
     {
         /// <summary>
+        /// Дата Табеля з імені файлу (перший фрагмент формату РРРР.ММ.ДД), наприклад
+        /// «17 2026.12.23_18.30-Табелювання залученості за 23.12.2026».
+        /// Null, якщо ім'я файлу невідоме або не містить коректної дати.
+        /// </summary>
+        public DateTime? Date { get; }
+
+        /// <summary>
         /// Записи Табеля. Структурні зміни (додавання/видалення) не підтримуються; змінювати можна лише
         /// поля записів (Job, JobDetails), після чого викликати <see cref="Save"/>.
         /// </summary>
@@ -28,6 +35,8 @@ namespace ZsuTools.Tables
 
         public TabelZaluchenosti(Workbook wb)
         {
+            Date = ParseDateFromFileName(wb.Name);
+
             var jobsValues = GetDictionaryFromNamedRanges(wb, "InvVal[val_code]", "InvVal[val_name]");
             Jobs = new JobValue.Registry(jobsValues);
 
@@ -51,6 +60,8 @@ namespace ZsuTools.Tables
                 throw new ArgumentException("Передано некоректний шлях до файлу.", nameof(filePath));
             }
 
+            Date = ParseDateFromFileName(Path.GetFileName(filePath));
+
             using (var workbook = new XLWorkbook(filePath))
             {
                 Load(workbook);
@@ -60,12 +71,16 @@ namespace ZsuTools.Tables
         /// <summary>
         /// Створює Табель Залученості з Stream Excel файлу, використовуючи ClosedXML (без Excel Interop).
         /// </summary>
-        public TabelZaluchenosti(Stream stream)
+        /// <param name="stream">Вміст Excel файлу.</param>
+        /// <param name="fileName">Ім'я файлу (без шляху), з якого визначається <see cref="Date"/>.</param>
+        public TabelZaluchenosti(Stream stream, string fileName = null)
         {
             if (stream == null)
             {
                 throw new ArgumentException("Передано некоректний потік даних.", nameof(stream));
             }
+
+            Date = ParseDateFromFileName(fileName);
 
             using (var workbook = new XLWorkbook(stream))
             {
@@ -346,6 +361,20 @@ namespace ZsuTools.Tables
         /// Аркуш, з якого прочитано дані через COM. Для ClosedXML-джерел — null (збереження поки не підтримується).
         /// </summary>
         private readonly Worksheet comSheet;
+
+        private static DateTime? ParseDateFromFileName(string fileName)
+        {
+            if (string.IsNullOrEmpty(fileName))
+            {
+                return null;
+            }
+
+            var match = Regex.Match(fileName, @"(?<![0-9])[0-9]{4}\.[0-9]{2}\.[0-9]{2}(?![0-9])");
+            return match.Success && DateTime.TryParseExact(match.Value, "yyyy.MM.dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var date)
+                ? date
+                : (DateTime?)null;
+        }
 
         private void Load(XLWorkbook workbook)
         {

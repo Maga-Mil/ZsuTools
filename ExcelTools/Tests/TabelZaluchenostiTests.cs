@@ -51,7 +51,7 @@ namespace ZsuTools.Tests
                 workbook.SaveCopyAs(tempPath);
                 using (var stream = new FileStream(tempPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                 {
-                    closedXmlTabel = new TabelZaluchenosti(stream);
+                    closedXmlTabel = new TabelZaluchenosti(stream, workbook.Name);
                 }
             }
             catch (Exception ex)
@@ -74,6 +74,7 @@ namespace ZsuTools.Tests
             var differences = Compare(comTabel, closedXmlTabel);
 
             var report = new StringBuilder();
+            report.AppendLine($"Дата Табеля: {comTabel.Date?.ToString("dd.MM.yyyy") ?? "не визначено"}");
             report.AppendLine($"COM: книга '{workbook.Name}', записів: {comTabel.Items.Count}");
             report.AppendLine($"ClosedXML: знімок книги '{workbook.Name}', записів: {closedXmlTabel.Items.Count}");
             report.AppendLine();
@@ -176,6 +177,11 @@ namespace ZsuTools.Tests
         public static List<string> Compare(TabelZaluchenosti expected, TabelZaluchenosti actual)
         {
             var differences = new List<string>();
+
+            if (expected.Date != actual.Date)
+            {
+                differences.Add($"Дата Табеля: COM = '{expected.Date}', ClosedXML = '{actual.Date}'");
+            }
 
             CompareRegistries(expected, actual, differences);
 
