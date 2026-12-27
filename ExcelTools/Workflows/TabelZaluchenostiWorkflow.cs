@@ -36,6 +36,11 @@ namespace ZsuTools.Workflows
                 return;
             }
 
+            if (!ConfirmDateMismatch(tz, sz))
+            {
+                return;
+            }
+
             if (!ValidateSameRecords(tz, sz))
             {
                 return;
@@ -102,6 +107,35 @@ namespace ZsuTools.Workflows
             tabelWorkbook.Activate();
             return true;
         }
+
+        /// <summary>
+        /// Різні дати Табеля і Стройової Записки (або невизначена дата) — не помилка, а попередження:
+        /// показує обидві дати і питає, чи продовжувати. Повертає false, якщо користувач скасував операцію.
+        /// </summary>
+        private static bool ConfirmDateMismatch(TabelZaluchenosti tz, StroyovaZapyska sz)
+        {
+            // Порівнюємо лише дати: комірка Стройової Записки може містити ще й час
+            var tabelDate = tz.Date?.Date;
+            var stroyovaDate = sz.Date?.Date;
+            if (tabelDate.HasValue && tabelDate == stroyovaDate)
+            {
+                return true;
+            }
+
+            var reason = tabelDate.HasValue && stroyovaDate.HasValue
+                ? "Дати Табеля Залученості і Стройової Записки не збігаються:"
+                : "Не вдалося порівняти дати Табеля Залученості і Стройової Записки:";
+
+            return UserDialogs.Confirm(
+                $"{reason}\n\n" +
+                $"Табель Залученості: {FormatDate(tabelDate)}\n" +
+                $"Стройова Записка: {FormatDate(stroyovaDate)}\n\n" +
+                "OK — продовжити заповнення Табеля Залученості.\n" +
+                "Скасувати — зупинити операцію, Табель Залученості не буде змінено.",
+                Caption);
+        }
+
+        private static string FormatDate(DateTime? date) => date?.ToString("dd.MM.yyyy") ?? "не визначено";
 
         private static bool ValidateSameRecords(TabelZaluchenosti tz, StroyovaZapyska sz)
         {
