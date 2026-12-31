@@ -101,7 +101,7 @@ namespace ZsuTools
             Application excelApp = (Application)ExcelDnaUtil.Application;
             try
             {
-                new TabelEjoosWorkflow(excelApp).FillFromStroyova(excelApp.ActiveWorkbook);
+                new EjoosWorkflow(excelApp).FillTabelFromStroyova(excelApp.ActiveWorkbook);
             }
             catch (Exception e)
             {

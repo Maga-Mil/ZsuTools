@@ -13,11 +13,11 @@ using Application = Microsoft.Office.Interop.Excel.Application;
 namespace ZsuTools.Workflows
 {
     /// <summary>
-    /// Процеси роботи з Табелем ЄЖООС.
+    /// Процеси роботи з книгою ЄЖООС.
     /// </summary>
-    public class TabelEjoosWorkflow
+    public class EjoosWorkflow
     {
-        public TabelEjoosWorkflow(Application excelApp)
+        public EjoosWorkflow(Application excelApp)
         {
             this.excelApp = excelApp;
         }
@@ -26,7 +26,7 @@ namespace ZsuTools.Workflows
         /// Заповнює статуси (текст і колір шрифту) у Табелі ЄЖООС на основі всіх Стройових Записок місяця.
         /// Змінюються лише дні, для яких є Стройова Записка. Книга не зберігається — це робить користувач.
         /// </summary>
-        public void FillFromStroyova(Workbook ejoosWorkbook)
+        public void FillTabelFromStroyova(Workbook ejoosWorkbook)
         {
             if (!TryGetTabelSheet(ejoosWorkbook, out var tabelSheet))
             {
@@ -57,10 +57,10 @@ namespace ZsuTools.Workflows
                 $"Оброблено днів: {monthlyResults.Count} ({FormatDays(monthlyResults.Keys)}).\n" +
                 $"Змінено комірок: {changes.Count}.\n\n" +
                 "Книгу не збережено — перевірте Табель і збережіть її самостійно.",
-                Caption, MessageBoxIcon.Information);
+                TabelCaption, MessageBoxIcon.Information);
         }
 
-        private const string Caption = "Табель ЄЖООС";
+        private const string TabelCaption = "Табель ЄЖООС";
         private const int MaxWarningsInMessage = 25;
 
         // Стандартні кольори Excel, щоб у попередженнях були назви, а не коди
@@ -89,7 +89,7 @@ namespace ZsuTools.Workflows
             {
                 UserDialogs.ShowMessage(
                     $"Відкрийте книгу ЄЖООС з аркушем «{Tabel.SheetName}» і зробіть її активною.",
-                    Caption, MessageBoxIcon.Error);
+                    TabelCaption, MessageBoxIcon.Error);
                 return false;
             }
 
@@ -97,7 +97,7 @@ namespace ZsuTools.Workflows
             {
                 UserDialogs.ShowMessage(
                     $"Аркуш «{Tabel.SheetName}» захищено від змін. Зніміть захист і повторіть операцію.",
-                    Caption, MessageBoxIcon.Error);
+                    TabelCaption, MessageBoxIcon.Error);
                 return false;
             }
 
@@ -123,7 +123,7 @@ namespace ZsuTools.Workflows
                 $"Стройові Записки: {FormatMonth(stroyovaMonth)}\n\n" +
                 "OK — продовжити заповнення Табеля.\n" +
                 "Скасувати — зупинити операцію, Табель не буде змінено.",
-                Caption);
+                TabelCaption);
         }
 
         /// <summary>
@@ -215,7 +215,7 @@ namespace ZsuTools.Workflows
 
             message.Append("OK — продовжити попри попередження.\n" +
                            "Скасувати — зупинити операцію, Табель не буде змінено.");
-            return UserDialogs.Confirm(message.ToString(), Caption);
+            return UserDialogs.Confirm(message.ToString(), TabelCaption);
         }
 
         private static void AppendSection(StringBuilder message, string title, ICollection<string> items)
@@ -261,7 +261,7 @@ namespace ZsuTools.Workflows
 
             message.Append("\n\nOK — перезаписати статуси.\n" +
                            "Скасувати — зупинити операцію, Табель не буде змінено.");
-            return UserDialogs.Confirm(message.ToString(), Caption);
+            return UserDialogs.Confirm(message.ToString(), TabelCaption);
         }
 
         private static string DescribeChange(Change change)
