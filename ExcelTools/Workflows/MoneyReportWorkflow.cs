@@ -74,13 +74,13 @@ namespace ZsuTools.Workflows
                 var tabelPositions = MatchPositions(tabelTable, positions);
                 var reportDate = ReadReportDate(sheets.Tabel);
 
-                if (!UserDialogs.TryChooseFolder("Оберіть папку для збереження рапорту на ГЗ",
+                if (!UserDialogs.TryChooseFolder("Оберіть папку для збереження рапорту на ДВ",
                         out var selectedFolder))
                 {
                     return;
                 }
 
-                var reportPath = Path.Combine(selectedFolder, "рапорт_на_ГЗ.docx");
+                var reportPath = Path.Combine(selectedFolder, "рапорт_на_ДВ.docx");
                 WriteAddRewardDocument(tabelPositions, reportDate, reportPath);
 
                 Process.Start(new ProcessStartInfo(reportPath) { UseShellExecute = true });
@@ -92,7 +92,7 @@ namespace ZsuTools.Workflows
         }
 
         private const string PremCaption = "Рапорт на премію";
-        private const string AddRewardCaption = "Рапорт на ГЗ";
+        private const string AddRewardCaption = "Рапорт на ДВ";
 
         // Розрив рядка всередині абзацу комірки (DocX перетворює "\n" на <w:br/>)
         private const string LineBreak = "\n";
@@ -252,7 +252,7 @@ namespace ZsuTools.Workflows
                     table.Rows[i + 1].Cells[6].Paragraphs[0].Append("Відсутнє").FontSize(10);
                 }
 
-                // Ширина колонок за вмістом, як у рапорті на ГЗ (інакше колонки ділять сторінку порівну)
+                // Ширина колонок за вмістом, як у рапорті на ДВ (інакше колонки ділять сторінку порівну)
                 table.AutoFit = XDoc.AutoFit.Contents;
                 document.InsertTable(table);
 
@@ -272,7 +272,7 @@ namespace ZsuTools.Workflows
             tabelTable = Tabel.ReadTabel(tabelWorksheet);
             if (tabelTable == null || tabelTable.Count == 0)
             {
-                UserDialogs.ShowMessage("Нема данних в таблиці Табель. Створення рапорта на ГЗ неможливе.",
+                UserDialogs.ShowMessage("Нема даних в таблиці Табель. Створення рапорту на ДВ неможливе.",
                     AddRewardCaption, MessageBoxIcon.Information);
                 return false;
             }
@@ -447,7 +447,7 @@ namespace ZsuTools.Workflows
                     SetCellText(entryRow.Cells[6], string.Join(LineBreak, notes), color);
                 }
 
-                UpdateStatus("Створення рапорта на ГЗ...");
+                UpdateStatus("Створення рапорту на ДВ...");
             }
 
             table.AutoFit = XDoc.AutoFit.Contents;

@@ -88,7 +88,7 @@ namespace ZsuTools
             }
             catch (Exception e)
             {
-                UserDialogs.ShowMessage($"Помилка створення рапорту на ГЗ, рапорт не створено. {e}", "Рапорт на ГЗ",
+                UserDialogs.ShowMessage($"Помилка створення рапорту на ДВ, рапорт не створено. {e}", "Рапорт на ДВ",
                     MessageBoxIcon.Error);
             }
         }
