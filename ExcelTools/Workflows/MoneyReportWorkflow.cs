@@ -310,20 +310,10 @@ namespace ZsuTools.Workflows
         /// </summary>
         private static DateTime ReadReportDate(Worksheet tabelWorksheet)
         {
-            var reportDateRaw = tabelWorksheet.Cells[3, 1].Value;
-            if (reportDateRaw is DateTime dt)
+            var reportDate = Tabel.ReadDate(tabelWorksheet);
+            if (reportDate.HasValue)
             {
-                return dt;
-            }
-
-            if (reportDateRaw is double d)
-            {
-                return DateTime.FromOADate(d);
-            }
-
-            if (DateTime.TryParse(reportDateRaw?.ToString(), out DateTime result))
-            {
-                return result;
+                return reportDate.Value;
             }
 
             UserDialogs.ShowMessage(

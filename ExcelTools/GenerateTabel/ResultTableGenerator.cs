@@ -89,7 +89,9 @@ namespace ZsuTools
                     }
 
                     // Записуємо тип місцеположення у клітинку відповідного дня
-                    sheet.Cells[targetRow, targetColumn] = LocationToTabelState(location.Location, location.LocationName);
+                    // Апостроф — ознака тексту, щоб Excel не сприйняв «++» як формулу
+                    sheet.Cells[targetRow, targetColumn] =
+                        "'" + LocationToTabelState(location.Location, location.LocationName, out _);
                     //sheet.Cells[targetRow, targetColumn] = location.LocationName;
                     sheet.Cells[targetRow, targetColumn].Font.Color = ColorTranslator.ToOle(record.Color);
                 }
@@ -101,12 +103,18 @@ namespace ZsuTools
             excelApp.ScreenUpdating = previousScreenUpdating;
         }
 
-        private static string LocationToTabelState(StroyovaZapyska.LocationType location, string locationStr)
+        /// <summary>
+        /// Відповідність місцезнаходження зі Стройової Записки статусу Табеля.
+        /// Для невідомого місцезнаходження повертає його назву без змін, <paramref name="isKnown"/> = false.
+        /// </summary>
+        internal static string LocationToTabelState(StroyovaZapyska.LocationType location, string locationStr,
+            out bool isKnown)
         {
+            isKnown = true;
             switch (location)
             {
                 case StroyovaZapyska.LocationType.БЧ:
-                    return "'++";
+                    return "++";
                 case StroyovaZapyska.LocationType.РЗ:
                     return "+";
                 case StroyovaZapyska.LocationType.Відсутній:
@@ -118,7 +126,9 @@ namespace ZsuTools
                     else if(locationStr.StartsWith("Зниклі безвісті", StringComparison.InvariantCultureIgnoreCase)) return "ЗБ";
                     else if (locationStr.StartsWith("Загиблі", StringComparison.InvariantCultureIgnoreCase))
                         return "заг";
-                    else return locationStr;
+
+                    isKnown = false;
+                    return locationStr;
                 default:
                     return string.Empty;
             }

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
@@ -12,6 +13,14 @@ namespace ZsuTools
     {
         public static Dictionary<int, List<StroyovaZapyska.Entry>> ProcessMonthlyFiles()
         {
+            return ProcessMonthlyFiles(out _);
+        }
+
+        /// <param name="month">Перше число місяця, визначеного з імені обраного файлу; null, якщо не визначено.</param>
+        public static Dictionary<int, List<StroyovaZapyska.Entry>> ProcessMonthlyFiles(out DateTime? month)
+        {
+            month = null;
+
             // 1. Показуємо користувачу діалог вибору файлу (.NET Framework Windows Forms)
             using (OpenFileDialog openFileDialog = new OpenFileDialog())
             {
@@ -45,6 +54,11 @@ namespace ZsuTools
                 string prefix = match.Groups["prefix"].Value;
                 string monthStr = match.Groups["month"].Value;
                 string yearStr = match.Groups["year"].Value;
+                if (DateTime.TryParseExact($"01.{monthStr}.{yearStr}", "dd.MM.yyyy", CultureInfo.InvariantCulture,
+                        DateTimeStyles.None, out var parsedMonth))
+                {
+                    month = parsedMonth;
+                }
 
                 // Сюди збираємо результати: Ключ — день місяця, Значення — список tuples людей
                 var monthlyResults = new Dictionary<int, List<StroyovaZapyska.Entry>>();

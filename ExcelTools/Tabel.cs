@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Drawing;
 using Microsoft.Office.Interop.Excel;
 
 namespace ZsuTools
@@ -37,38 +38,19 @@ namespace ZsuTools
 
             var result = new List<TabelEntry>();
 
-            // Find the last row (by PIB column)
-            Range lastRowRange = ExcelUtils.GetLastSingleNonEmptyCell(ws, 2);
-            if (lastRowRange == null) return result;
-            var endRow = lastRowRange.Row;
+            var endCol = FirstDayColumn + GetDaysCount(ws) - 1;
 
-            // Find the last rightmost day number cell
-            const String firstDayNumberCell = "C4";
-            Range lastColRange = ws.Range[firstDayNumberCell].End[XlDirection.xlToRight];
-            var endCol = lastColRange.Column;
-
-            // 2. Основний цикл читання з рядка 5
-            for (int row = 5; row <= endRow; row++)
+            foreach (var person in GetPersonRows(ws))
             {
-                Range cellA = ws.Cells[row, 1];
-                if (cellA.MergeCells is bool m && m)
-                    continue;
-
-                // --- ЛОГІКА ОБРОБКИ РЯДКІВ ВІЙСЬКОВОСЛУЖБОВЦІВ ---
-                object valA = cellA.Value2;
-
-                // Якщо необ'єднана і пуста - пропускаємо
-                if (valA == null) continue;
-
-                // Якщо непуста - створюємо запис
+                var row = person.Key;
                 var entry = new TabelEntry
                 {
-                    Rank = valA.ToString(),
-                    FullName = ws.Cells[row, 2].Value2?.ToString() ?? ""
+                    Rank = ws.Cells[row, 1].Value2.ToString(),
+                    FullName = person.Value
                 };
 
                 // Parse states from columns C..endCol
-                var (states, isEmptyRanges) = ParseStates(ws, row, 3, endCol);
+                var (states, isEmptyRanges) = ParseStates(ws, row, FirstDayColumn, endCol);
                 entry.States = states;
                 entry.ContainsEmptyRanges = isEmptyRanges;
 
@@ -77,6 +59,108 @@ namespace ZsuTools
 
             return result;
         }
+
+        /// <summary>
+        /// Дата Табеля з клітинки A3. Null, якщо дату не розпізнано.
+        /// </summary>
+        public static DateTime? ReadDate(Worksheet ws)
+        {
+            object rawDate = ws.Cells[3, 1].Value;
+            if (rawDate is DateTime dt) return dt;
+            if (rawDate is double d) return DateTime.FromOADate(d);
+            return DateTime.TryParse(rawDate?.ToString(), out DateTime result) ? result : (DateTime?)null;
+        }
+
+        /// <summary>
+        /// Рядки військовослужбовців: ключ — номер рядка, значення — ПІБ.
+        /// Об'єднані рядки (заголовки підрозділів) і рядки без звання пропускаються.
+        /// </summary>
+        public static List<KeyValuePair<int, string>> GetPersonRows(Worksheet ws)
+        {
+            var result = new List<KeyValuePair<int, string>>();
+
+            // Find the last row (by PIB column)
+            Range lastRowRange = ExcelUtils.GetLastSingleNonEmptyCell(ws, 2);
+            if (lastRowRange == null) return result;
+            var endRow = lastRowRange.Row;
+
+            for (int row = FirstPersonRow; row <= endRow; row++)
+            {
+                Range cellA = ws.Cells[row, 1];
+                if (cellA.MergeCells is bool m && m) continue;
+                if (cellA.Value2 == null) continue;
+
+                string fullName = ws.Cells[row, 2].Value2?.ToString() ?? "";
+                result.Add(new KeyValuePair<int, string>(row, fullName));
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Кількість колонок з днями місяця (за рядком з номерами днів).
+        /// </summary>
+        public static int GetDaysCount(Worksheet ws)
+        {
+            // Find the last rightmost day number cell
+            const String firstDayNumberCell = "C4";
+            Range lastColRange = ws.Range[firstDayNumberCell].End[XlDirection.xlToRight];
+            return lastColRange.Column - FirstDayColumn + 1;
+        }
+
+        /// <summary>
+        /// Читає статус (текст і колір шрифту) за вказаний день місяця.
+        /// </summary>
+        public static CellState ReadState(Worksheet ws, int row, int day)
+        {
+            Range cell = ws.Cells[row, FirstDayColumn + day - 1];
+            return new CellState(cell.Value2?.ToString(), Utils.GetCellFontColor(cell));
+        }
+
+        /// <summary>
+        /// Записує статус (текст і колір шрифту) за вказаний день місяця. Решта форматування не змінюється.
+        /// </summary>
+        public static void WriteState(Worksheet ws, int row, int day, CellState state)
+        {
+            Range cell = ws.Cells[row, FirstDayColumn + day - 1];
+            // Апостроф — ознака тексту, щоб Excel не сприйняв «+» чи «++» як формулу
+            cell.Value2 = "'" + state.Text;
+            cell.Font.Color = ColorTranslator.ToOle(state.Color);
+        }
+
+        /// <summary>
+        /// Статус військовослужбовця за один день: текст і колір шрифту.
+        /// </summary>
+        public sealed class CellState
+        {
+            public CellState(string text, Color color)
+            {
+                Text = (text ?? string.Empty).Trim();
+                Color = color;
+            }
+
+            public string Text { get; }
+            public Color Color { get; }
+
+            public bool IsSame(CellState other)
+            {
+                return string.Equals(Text, other.Text, StringComparison.Ordinal) && HasSameColor(other);
+            }
+
+            /// <summary>
+            /// Кольори теми Excel і ClosedXML обчислюють з різним округленням, тому допускаємо мінімальну різницю.
+            /// </summary>
+            public bool HasSameColor(CellState other)
+            {
+                const int tolerance = 2;
+                return Math.Abs(Color.R - other.Color.R) <= tolerance &&
+                       Math.Abs(Color.G - other.Color.G) <= tolerance &&
+                       Math.Abs(Color.B - other.Color.B) <= tolerance;
+            }
+        }
+
+        private const int FirstPersonRow = 5;
+        private const int FirstDayColumn = 3;
 
         /// <summary>
         /// Parse consecutive state codes from a worksheet row between startCol and endCol (inclusive).

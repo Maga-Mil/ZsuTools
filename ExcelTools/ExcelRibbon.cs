@@ -35,6 +35,9 @@ namespace ZsuTools
                 .AddButton("btnAddReward", "Рапорт на додаткову винагороду", "OnAddRewardClicked",
                     "InternationalCurrency")
                 .AddButton("btnPremReward", "Рапорт на премію", "OnPremRewardClicked", "InternationalCurrency")
+                .AddButton("btnFillTabelEjoos", "Заповнити Табель зі Стройових Записок", "OnFillTabelEjoosClicked",
+                    "AccessListEvents",
+                    supertip: "Заповнити статуси Табеля ЄЖООС з усіх Стройових Записок обраного місяця")
                 .AddGroup("groupStroyova", "Стройова")
                 .AddButton("btnGetTabelFromStroyovaBatch", "Отримати табель зі Стройової Записки (пакетно)",
                     "OnGetTabelFromStroyovaBatchClicked", "AccessListEvents")
@@ -91,8 +94,24 @@ namespace ZsuTools
         }
 
         /// <summary>
+        /// Заповнити Табель активного ЄЖООС файлу статусами з усіх Стройових Записок обраного місяця.
+        /// </summary>
+        public void OnFillTabelEjoosClicked(IRibbonControl control)
+        {
+            Application excelApp = (Application)ExcelDnaUtil.Application;
+            try
+            {
+                new TabelEjoosWorkflow(excelApp).FillFromStroyova(excelApp.ActiveWorkbook);
+            }
+            catch (Exception e)
+            {
+                UserDialogs.ShowMessage($"Помилка заповнення Табеля ЄЖООС: {e}", "Табель ЄЖООС",
+                    MessageBoxIcon.Error);
+            }
+        }
+
+        /// <summary>
         /// Отримати табель зі Стройової Записки у активному ЄЖООС файлі. Поки що це здебільшого тестовий код.
-        /// TODO Зробити заповнення Табеля ЄЖООС на основі Стройової Записки, а не просто вивід статистики у MessageBox.
         /// </summary>
         /// <param name="control"></param>
         public void OnGetTabelFromStroyovaClicked(IRibbonControl control)
