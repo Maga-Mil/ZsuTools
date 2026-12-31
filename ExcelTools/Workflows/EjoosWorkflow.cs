@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -62,23 +61,6 @@ namespace ZsuTools.Workflows
 
         private const string TabelCaption = "Табель ЄЖООС";
         private const int MaxWarningsInMessage = 25;
-
-        // Стандартні кольори Excel, щоб у попередженнях були назви, а не коди
-        private static readonly Dictionary<int, string> ColorNames = new Dictionary<int, string>
-        {
-            { 0x000000, "чорний" },
-            { 0xFFFFFF, "білий" },
-            { 0xC00000, "темно-червоний" },
-            { 0xFF0000, "червоний" },
-            { 0xFFC000, "помаранчевий" },
-            { 0xFFFF00, "жовтий" },
-            { 0x92D050, "світло-зелений" },
-            { 0x00B050, "зелений" },
-            { 0x00B0F0, "блакитний" },
-            { 0x0070C0, "синій" },
-            { 0x002060, "темно-синій" },
-            { 0x7030A0, "фіолетовий" }
-        };
 
         private readonly Application excelApp;
 
@@ -177,6 +159,13 @@ namespace ZsuTools.Workflows
                         problems.UnknownLocations.Add(newState.Text);
                     }
 
+                    if (!newState.IsColorAllowed)
+                    {
+                        problems.AddForbiddenColor(
+                            $"{name}: «{newState.Text}», {FormatColor(newState)}", day);
+                        newState = new Tabel.CellState(newState.Text, Tabel.DefaultStateColor);
+                    }
+
                     var oldState = Tabel.ReadState(tabelSheet, rows[0], day);
                     if (!oldState.IsSame(newState))
                     {
@@ -207,6 +196,10 @@ namespace ZsuTools.Workflows
             AppendSection(message, "Не вказано місцезнаходження у Стройовій Записці (день буде пропущено)",
                 problems.EmptyLocations);
             AppendSection(message, "Невідоме місцезнаходження (буде записано як є)", problems.UnknownLocations);
+            AppendSection(message,
+                $"Кольоровий шрифт у Стройовій Записці дозволено лише для «{Tabel.CombatState}» " +
+                "(статус буде записано чорним)",
+                problems.ForbiddenColors.Select(p => $"{p.Key}, дні {FormatDays(p.Value)}").ToList());
 
             if (message.Length == 0)
             {
@@ -270,8 +263,8 @@ namespace ZsuTools.Workflows
             var newState = change.NewState;
             return oldState.HasSameColor(newState)
                 ? $"«{oldState.Text}» → «{newState.Text}»"
-                : $"«{oldState.Text}» ({FormatColor(oldState.Color)}) → " +
-                  $"«{newState.Text}» ({FormatColor(newState.Color)})";
+                : $"«{oldState.Text}» ({FormatColor(oldState)}) → " +
+                  $"«{newState.Text}» ({FormatColor(newState)})";
         }
 
         private void Apply(Worksheet tabelSheet, List<Change> changes)
@@ -305,11 +298,7 @@ namespace ZsuTools.Workflows
 
         private static string FormatMonth(DateTime? date) => date?.ToString("MM.yyyy") ?? "не визначено";
 
-        private static string FormatColor(Color color)
-        {
-            var rgb = color.ToArgb() & 0xFFFFFF;
-            return ColorNames.TryGetValue(rgb, out var name) ? name : $"#{rgb:X6}";
-        }
+        private static string FormatColor(Tabel.CellState state) => state.ColorGroup.ToString().ToLowerInvariant();
 
         /// <summary>
         /// Стислий перелік днів: 1, 2, 3, 7 → «1–3, 7».
@@ -349,6 +338,21 @@ namespace ZsuTools.Workflows
             public List<string> Conflicts { get; } = new List<string>();
             public List<string> EmptyLocations { get; } = new List<string>();
             public HashSet<string> UnknownLocations { get; } = new HashSet<string>();
+
+            /// <summary>
+            /// Опис кольорового статусу, який не є «++», і дні, у які він зустрічається.
+            /// </summary>
+            public Dictionary<string, List<int>> ForbiddenColors { get; } = new Dictionary<string, List<int>>();
+
+            public void AddForbiddenColor(string description, int day)
+            {
+                if (!ForbiddenColors.TryGetValue(description, out var days))
+                {
+                    ForbiddenColors.Add(description, days = new List<int>());
+                }
+
+                days.Add(day);
+            }
         }
     }
 }

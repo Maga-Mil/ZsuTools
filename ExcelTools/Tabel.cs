@@ -15,6 +15,16 @@ namespace ZsuTools
         /// </summary>
         public const string SheetName = "6. Табель";
 
+        /// <summary>
+        /// Статус виконання бойових завдань на позиції.
+        /// </summary>
+        public const string CombatState = "++";
+
+        /// <summary>
+        /// Колір шрифту всіх статусів, крім <see cref="CombatState"/>.
+        /// </summary>
+        public static readonly Color DefaultStateColor = Color.Black;
+
         public static bool IsTabel(Worksheet ws)
         {
             return ws.Name == SheetName;
@@ -142,6 +152,12 @@ namespace ZsuTools
 
             public string Text { get; }
             public Color Color { get; }
+            public Utils.ColorGroup ColorGroup => Utils.GetColorGroup(Color);
+
+            /// <summary>
+            /// Інваріанта Табеля: недефолтний колір шрифту може мати лише статус <see cref="CombatState"/>.
+            /// </summary>
+            public bool IsColorAllowed => Text == CombatState || ColorGroup == Utils.GetColorGroup(DefaultStateColor);
 
             public bool IsSame(CellState other)
             {
@@ -149,15 +165,9 @@ namespace ZsuTools
             }
 
             /// <summary>
-            /// Кольори теми Excel і ClosedXML обчислюють з різним округленням, тому допускаємо мінімальну різницю.
+            /// Порівнюються групи кольорів: різні відтінки синього — це той самий колір.
             /// </summary>
-            public bool HasSameColor(CellState other)
-            {
-                const int tolerance = 2;
-                return Math.Abs(Color.R - other.Color.R) <= tolerance &&
-                       Math.Abs(Color.G - other.Color.G) <= tolerance &&
-                       Math.Abs(Color.B - other.Color.B) <= tolerance;
-            }
+            public bool HasSameColor(CellState other) => ColorGroup == other.ColorGroup;
         }
 
         private const int FirstPersonRow = 5;
