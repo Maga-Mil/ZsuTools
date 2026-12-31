@@ -122,6 +122,45 @@ namespace ZsuTools
                 (int)Math.Round((b + m) * 255));
         }
 
+        /// <summary>
+        /// Група, до якої належить довільний відтінок. Люди обирають у палітрі Excel «якийсь синій» чи «якийсь зелений»,
+        /// тому значення має група, а не точний код кольору.
+        /// </summary>
+        public static ColorGroup GetColorGroup(Color color)
+        {
+            int max = Math.Max(color.R, Math.Max(color.G, color.B));
+            int min = Math.Min(color.R, Math.Min(color.G, color.B));
+
+            // Майже чорні та ненасичені кольори: відтінок (hue) для них не має сенсу
+            if (max < 48) return ColorGroup.Чорний;
+            if (max - min < 30)
+            {
+                if (max < 96) return ColorGroup.Чорний;
+                return max < 240 ? ColorGroup.Сірий : ColorGroup.Білий;
+            }
+
+            float hue = color.GetHue();
+            if (hue < 20) return ColorGroup.Червоний;
+            if (hue < 48) return ColorGroup.Помаранчевий;
+            if (hue < 70) return ColorGroup.Жовтий;
+            if (hue < 165) return ColorGroup.Зелений;
+            if (hue < 260) return ColorGroup.Синій;
+            return hue < 330 ? ColorGroup.Фіолетовий : ColorGroup.Червоний;
+        }
+
+        public enum ColorGroup
+        {
+            Чорний,
+            Сірий,
+            Білий,
+            Червоний,
+            Помаранчевий,
+            Жовтий,
+            Зелений,
+            Синій,
+            Фіолетовий
+        }
+
         public static Color GetCellFillColor(Range cell)
         {
             if (cell == null || cell.Interior.Color == null) 

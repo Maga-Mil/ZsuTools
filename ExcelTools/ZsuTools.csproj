@@ -135,6 +135,7 @@
     <Compile Include="UI\UserDialogs.cs" />
     <Compile Include="Utils.cs" />
     <Compile Include="Workflows\MoneyReportWorkflow.cs" />
+    <Compile Include="Workflows\EjoosWorkflow.cs" />
     <Compile Include="Workflows\TabelZaluchenostiWorkflow.cs" />
   </ItemGroup>
   <ItemGroup>
